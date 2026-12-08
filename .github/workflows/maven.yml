@@ -1,0 +1,76 @@
+name: Maven build & deploy
+
+on:
+  push:
+    branches: [ "master", "main" ]
+  pull_request:
+    branches: [ "master", "main" ]
+  schedule:
+    - cron: '0 1 * * *'
+      timezone: "Europe/Warsaw"
+  workflow_dispatch:
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Java and private Maven repositories
+        uses: actions/setup-java@v6
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+          cache: maven
+          mvn-server-credentials: |
+            tigase:INTERNALREPO_USERNAME:INTERNALREPO_PASSWORD
+            tigase-snapshot:INTERNALREPO_USERNAME:INTERNALREPO_PASSWORD
+
+      - name: Build & test
+        run: |
+          mvn -B --no-transfer-progress -U -Pdist clean test
+
+      - name: Deploy
+        if: github.event_name != 'pull_request'
+        run: |
+          mvn -B --no-transfer-progress -U -Pdist deploy
+        env:
+          INTERNALREPO_USERNAME: ${{ secrets.TIGASE_INTERNALREPO_USERNAME }}
+          INTERNALREPO_PASSWORD: ${{ secrets.TIGASE_INTERNALREPO_PASSWORD }}
+          DOCKER_HUB_USERNAME: ${{ secrets.TIGASE_DOCKER_HUB_USERNAME }}
+          DOCKER_HUB_PASSWORD: ${{ secrets.TIGASE_DOCKER_HUB_PASSWORD }}
+
+
+      - name: Publish to S3
+        if: github.event_name != 'pull_request'
+        run: |
+          mvn -B --no-transfer-progress -U -Pdist deploy
+        env:
+          INTERNALREPO_USERNAME: ${{ secrets.TIGASE_INTERNALREPO_USERNAME }}
+          INTERNALREPO_PASSWORD: ${{ secrets.TIGASE_INTERNALREPO_PASSWORD }}
+          DOCKER_HUB_USERNAME: ${{ secrets.TIGASE_DOCKER_HUB_USERNAME }}
+          DOCKER_HUB_PASSWORD: ${{ secrets.TIGASE_DOCKER_HUB_PASSWORD }}
+
+      - name: Upload distribution to S3 (nightlies)
+        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ secrets.AWS_DEFAULT_REGION }}
+        run: |
+          set -e
+          DIST_URL_ROOT=s3://build.tigase.net-new
+          DIST_DIR=${DIST_URL_ROOT}/nightlies/dists
+          SOURCE_DIR=target/_dist
+          COMPONENT=tigase-server
+          DATE=$(date +%Y-%m-%d)
+          
+          ls -lah target
+          
+          aws s3 cp "${SOURCE_DIR}/" "${DIST_DIR}/${DATE}/" \
+            --recursive --exclude="*" --include="${COMPONENT}-*"
+
+          echo "master build, setting up 'latest' links for nighties"
+          for file in ${SOURCE_DIR}/${COMPONENT}-*; do
+            aws s3 cp "$file" "${DIST_DIR}/latest/$(echo "$file" | sed "s/^.*\/$COMPONENT-.*b[[:digit:]]*/$COMPONENT/")"
+          done
