@@ -8,7 +8,7 @@
         <docu_build_path>${project.build.directory}/documentation</docu_build_path>
 
         <license.inlineHeader>${inlineHeader_agpl3}</license.inlineHeader>
-        <documentation_phases.all_converters>none</documentation_phases.all_converters>
+        <documentation_phases.html>generate-resources</documentation_phases.html>
         <jib.from.image.base>25</jib.from.image.base>
         <jib.from.image>tigase/tigase-xmpp-server-base:${jib.from.image.base}</jib.from.image>
         <jib.to.repository>tigase/tigase-xmpp-server</jib.to.repository>
